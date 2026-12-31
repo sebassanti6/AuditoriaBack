@@ -152,6 +152,8 @@ export function importarContratos(texto: string): { contratos: DatosContrato[]; 
       c[k] = leerNumero(v(k));
       if (!Number.isFinite(c[k]) || c[k] < 0) { errores.push(`${linea}: "${v(k)}" no es un valor válido`); return; }
     }
+    if (!v('contratista')) { errores.push(`${linea}: falta el contratista`); return; }
+    if (c.avance > 100) { errores.push(`${linea}: el avance no puede ser mayor que 100`); return; }
     const fecha = leerFecha(v('fecha'));
     if (fecha === null) { errores.push(`${linea}: "${v('fecha')}" no es una fecha válida`); return; }
     c.fecha = fecha;

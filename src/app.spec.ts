@@ -1,39 +1,7 @@
-import 'reflect-metadata';
-import { AddressInfo } from 'node:net';
-import { Server } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { app } from './app';
-import { AppDataSource } from './config/data-source';
+import { describe, expect, it } from 'vitest';
+import { CLAVE, pedir, registrar, usarApi } from './pruebas/api';
 
-let server: Server;
-let url: string;
-const CLAVE = 'solo-para-pruebas-1';
-
-async function pedir(metodo: string, ruta: string, token = '', cuerpo?: unknown, cabeceras: Record<string, string> = {}) {
-  const crudo = typeof cuerpo === 'string';
-  const res = await fetch(url + ruta, {
-    method: metodo,
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cuerpo && !crudo ? { 'Content-Type': 'application/json' } : {}), ...cabeceras },
-    body: cuerpo === undefined ? undefined : crudo ? cuerpo as string : JSON.stringify(cuerpo),
-  });
-  const texto = await res.text();
-  let datos: any = texto;
-  try { datos = JSON.parse(texto); } catch { /* descarga */ }
-  return { estado: res.status, datos, res };
-}
-const registrar = async (correo: string) =>
-  (await pedir('POST', '/auth/registro', '', { organizacion: `Org ${correo}`, tipo: 'contraloria', nombre: 'Ana', correo, clave: CLAVE })).datos.token as string;
-
-beforeAll(async () => {
-  await AppDataSource.initialize();
-  server = app.listen(0);
-  await new Promise((resolve) => server.once('listening', resolve));
-  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
-});
-afterAll(async () => {
-  server.close();
-  await AppDataSource.destroy();
-});
+usarApi();
 
 describe('acceso', () => {
   it('responde en /health y protege lo demás', async () => {
@@ -170,5 +138,46 @@ describe('demostración, contratos y reglas', () => {
     expect((await pedir('PUT', '/parametros', t, { pesoRecursos: 40, pesoHallazgos: 35 })).estado).toBe(204);
     const p = (await pedir('GET', '/parametros', t)).datos.find((x: any) => x.clave === 'pesoRecursos');
     expect(p).toMatchObject({ valor: 40, inicial: 50 });
+  });
+});
+
+describe('cuentas', () => {
+  it('cambia la contraseña y cierra las otras sesiones', async () => {
+    const t = await registrar('clave@prueba.test');
+    const entrar = async (clave: string) => pedir('POST', '/auth/ingreso', '', { correo: 'clave@prueba.test', clave });
+    const otra = (await entrar(CLAVE)).datos.token;
+    const nueva = 'otra-para-pruebas-2';
+    expect((await pedir('POST', '/auth/clave', t, { actual: 'mala', nueva })).estado).toBe(400);
+    expect((await pedir('POST', '/auth/clave', t, { actual: CLAVE, nueva: 'corta' })).estado).toBe(400);
+    expect((await pedir('POST', '/auth/clave', t, { actual: CLAVE, nueva })).estado).toBe(204);
+    expect((await pedir('GET', '/auth/yo', t)).estado).toBe(200);
+    expect((await pedir('GET', '/auth/yo', otra)).estado).toBe(401);
+    expect((await entrar(CLAVE)).estado).toBe(401);
+    expect((await entrar(nueva)).estado).toBe(200);
+  });
+
+  it('rechaza registros inválidos y correos repetidos', async () => {
+    const d = { organizacion: 'O', tipo: 'contraloria', nombre: 'Ana', correo: 'unico@prueba.test', clave: CLAVE };
+    const r = async (x: object) => (await pedir('POST', '/auth/registro', '', { ...d, ...x })).estado;
+    expect([await r({ correo: 'sin-arroba' }), await r({ clave: 'corta' }), await r({ tipo: 'otro' }), await r({ organizacion: ' ' }), await r({}), await r({ correo: 'UNICO@prueba.test' })]).toEqual([400, 400, 400, 400, 201, 409]);
+  });
+
+  it('solo el administrador maneja usuarios y no se bloquea a sí mismo', async () => {
+    const admin = await registrar('admin2@prueba.test');
+    const yo = (await pedir('GET', '/auth/yo', admin)).datos.usuario.id;
+    expect((await pedir('PUT', `/usuarios/${yo}`, admin, { rol: 'consulta' })).estado).toBe(400);
+    const u = { nombre: 'Eva', correo: 'eva@prueba.test', clave: CLAVE, rol: 'auditor' };
+    expect((await pedir('POST', '/usuarios', admin, { ...u, rol: 'dios' })).estado).toBe(400);
+    const eva = (await pedir('POST', '/usuarios', admin, u)).datos;
+    expect((await pedir('POST', '/usuarios', admin, u)).estado).toBe(409);
+    const t = (await pedir('POST', '/auth/ingreso', '', u)).datos.token;
+    expect((await pedir('POST', '/sujetos', t, { nombre: 'S' })).estado).toBe(201);
+    for (const [m, ruta] of [['GET', '/usuarios'], ['POST', '/usuarios'], ['PUT', '/parametros'], ['GET', '/bitacora']]) expect((await pedir(m, ruta, t, m === 'GET' ? undefined : {})).estado).toBe(403);
+    const ajeno = await registrar('ajeno@prueba.test');
+    expect((await pedir('PUT', `/usuarios/${eva.id}`, ajeno, { activo: false })).estado).toBe(404);
+    const lista = (await pedir('GET', '/usuarios', admin)).datos;
+    expect(lista).toHaveLength(2);
+    expect(lista[0]).not.toHaveProperty('clave');
+    expect((await pedir('GET', '/bitacora', admin)).datos.map((x: any) => `${x.usuario} ${x.accion} ${x.entidad}`)).toContain('Eva creó sujeto de control');
   });
 });

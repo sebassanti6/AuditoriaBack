@@ -116,7 +116,8 @@ export type Concepto = 'Razonable' | 'Con salvedades' | 'No razonable' | 'Absten
 
 export function acumular(hallazgos: HallazgoEfecto[], afecta: string) {
   const propios = hallazgos.filter((h) => h.estado !== 'desvirtuado' && h.afecta === afecta);
-  const suma = (t: string) => propios.filter((h) => h.efectoTipo === t).reduce((s, h) => s + num(h.efectoValor), 0);
+  // Un efecto sin tipo se trata como incorrección: nunca debe quedar por fuera de la opinión.
+  const suma = (t: string) => propios.filter((h) => (h.efectoTipo || 'incorreccion') === t).reduce((s, h) => s + num(h.efectoValor), 0);
   return {
     incorrecciones: suma('incorreccion'),
     imposibilidades: suma('imposibilidad'),

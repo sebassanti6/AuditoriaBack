@@ -12,6 +12,8 @@ export interface Regla {
   min?: number;
   ent?: boolean;
   op?: string[];
+  /** Valor que toma una opción si llega vacía. */
+  def?: string;
   ref?: EntityTarget<any>;
   nombre?: string;
 }
@@ -41,8 +43,8 @@ export async function validar(cuerpo: any, reglas: Reglas, orgId: number, parcia
     const vacio = v === undefined || v === null || v === '';
     if (vacio) {
       if (r.req) falla(400, `Falta el campo: ${nombre}`);
-      if (v === undefined) continue;
-      v = r.t === 'num' || r.t === 'ref' ? 0 : r.t === 'bool' ? false : r.t === 'json' ? null : '';
+      if (v === undefined && !r.def) continue;
+      v = r.t === 'num' || r.t === 'ref' ? 0 : r.t === 'bool' ? false : r.t === 'json' ? null : r.def ?? '';
       if (r.t === 'num' && r.min !== undefined && r.min > 0) falla(400, `Falta el campo: ${nombre}`);
     } else if (r.t === 'num') {
       v = Number(v);

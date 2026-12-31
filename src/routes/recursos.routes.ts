@@ -51,11 +51,10 @@ recursosRouter.use('/auditorias', crud(Auditoria, {
   reglas: {
     codigo: texto('Código', 40), sujetoId: { t: 'ref', ref: Sujeto, req: true, nombre: 'Sujeto de control' }, tipo: op('Tipo', ['AFGR', 'AD', 'AC', 'AEF'], true),
     vigencia: { ...ent('Vigencia', 2100, 1990), req: true }, objetivo: largo('Objetivo'), alcance: largo('Alcance'), equipo: texto('Equipo', 500),
-    fase: op('Fase', ['planeacion', 'ejecucion', 'informe', 'cierre']), inicio: fecha('Inicio'), fin: fecha('Fin'),
+    fase: { ...op('Fase', ['planeacion', 'ejecucion', 'informe', 'cierre']), def: 'planeacion' }, inicio: fecha('Inicio'), fin: fecha('Fin'),
     comunicado: fecha('Comunicación del informe preliminar'), prorroga: bool('Prórroga'), liberado: fecha('Liberación del informe final'), datos: { t: 'json' },
   },
   antesDeCrear: async (d, c) => {
-    d.fase ||= 'planeacion';
     if (d.codigo) return;
     const anio = new Date().getFullYear();
     const usados = new Set((await repo(Auditoria).findBy({ orgId: c.org.id })).map((x: any) => x.codigo));
@@ -91,8 +90,8 @@ recursosRouter.use('/hallazgos', crud(Hallazgo, {
   reglas: {
     auditoriaId, titulo: texto('Título', 200, true), condicion: largo('Condición'), criterio: largo('Criterio'), causa: largo('Causa'), efecto: largo('Efecto'),
     fiscal: bool('Fiscal'), disciplinario: bool('Disciplinaria'), penal: bool('Penal'), sancionatorio: bool('Sancionatoria'), cuantia: num('Cuantía', VALOR_MAX),
-    responsables: texto('Presuntos responsables', 500), afecta: op('Afecta', ['ninguno', 'financiero', 'presupuestal']), efectoTipo: op('Tipo de efecto', ['incorreccion', 'imposibilidad']),
-    efectoValor: num('Valor del efecto', VALOR_MAX), cualitativo: bool('Material por su naturaleza'), estado: op('Estado', ['observacion', 'hallazgo', 'desvirtuado']),
+    responsables: texto('Presuntos responsables', 500), afecta: { ...op('Afecta', ['ninguno', 'financiero', 'presupuestal']), def: 'ninguno' }, efectoTipo: { ...op('Tipo de efecto', ['incorreccion', 'imposibilidad']), def: 'incorreccion' },
+    efectoValor: num('Valor del efecto', VALOR_MAX), cualitativo: bool('Material por su naturaleza'), estado: { ...op('Estado', ['observacion', 'hallazgo', 'desvirtuado']), def: 'observacion' },
     respuesta: largo('Respuesta'), analisis: largo('Análisis'),
   },
   comprobar: (d) => {
@@ -102,7 +101,6 @@ recursosRouter.use('/hallazgos', crud(Hallazgo, {
     if (faltan.length) falla(400, `Para dejarlo en firme falta: ${faltan.join(', ')}`);
     if (d.fiscal && !d.cuantia) falla(400, 'Un hallazgo fiscal en firme necesita la cuantía del daño');
   },
-  antesDeCrear: (d) => { d.estado ||= 'observacion'; },
   dependientes: [{ entidad: Accion, campo: 'hallazgoId', nombre: 'acciones de mejoramiento' }],
 }));
 
