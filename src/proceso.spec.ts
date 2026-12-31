@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { AppDataSource } from './config/data-source';
+import { Sesion, Usuario } from './entities';
+import { huella } from './servicios/claves';
 import { pedir, registrar, usarApi } from './pruebas/api';
 
 usarApi();
@@ -111,5 +114,28 @@ describe('reglas del proceso', () => {
     expect(i.avisos).toContain('Hay 1 contrato sin fecha: no se revisa si hubo fraccionamiento');
     expect((await pedir('POST', `/ia/analitica/${s.id}`, t)).estado).toBe(503);
     expect((await pedir('GET', ruta, await registrar('ajeno3@prueba.test'))).estado).toBe(404);
+  });
+
+  it('guarda símbolos y tildes, y la hora de registro es la real', async () => {
+    const { t, a } = await preparar('simbolos@prueba.test');
+    const marcas = '✓ Verificado, Σ Sumado, ≠ Difiere, ñÁ 😀';
+    const p = (await pedir('POST', '/papeles', t, { auditoriaId: a.id, nombre: 'Señal', marcas })).datos;
+    expect(p.marcas).toBe(marcas);
+    expect(Math.abs(Date.parse(p.creado) - Date.now())).toBeLessThan(60_000);
+  });
+
+  it('una sesión vencida o de un usuario sin acceso no entra', async () => {
+    const { t } = await preparar('vencida@prueba.test');
+    await AppDataSource.getRepository(Sesion).update({ id: huella(t) }, { expira: Date.now() - 1 });
+    expect((await pedir('GET', '/sujetos', t)).datos.message).toContain('venció');
+    await AppDataSource.getRepository(Sesion).update({ id: huella(t) }, { expira: Date.now() + 60_000 });
+    await AppDataSource.getRepository(Usuario).update({ correo: 'vencida@prueba.test' }, { activo: false });
+    expect((await pedir('GET', '/sujetos', t)).estado).toBe(401);
+  });
+
+  it('volver a arrancar no crea ni borra nada en las tablas', async () => {
+    // MariaDB repite algunos CHANGE que dejan la columna igual.
+    const consultas = (await AppDataSource.driver.createSchemaBuilder().log()).upQueries.map((q) => q.query);
+    expect(consultas.filter((q) => !/^ALTER TABLE `\w+` CHANGE `(\w+)` `\1` text NULL$/.test(q))).toEqual([]);
   });
 });

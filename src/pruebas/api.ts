@@ -3,7 +3,7 @@ import { AddressInfo } from 'node:net';
 import { Server } from 'node:http';
 import { afterAll, beforeAll } from 'vitest';
 import { app } from '../app';
-import { AppDataSource } from '../config/data-source';
+import { AppDataSource, iniciarBase } from '../config/data-source';
 
 let server: Server;
 let url: string;
@@ -27,7 +27,7 @@ export const registrar = async (correo: string) =>
 /** Levanta la API con una base en memoria. Cada archivo de pruebas tiene la suya. */
 export function usarApi() {
   beforeAll(async () => {
-    await AppDataSource.initialize();
+    await iniciarBase();
     server = app.listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;

@@ -122,6 +122,11 @@ describe('parámetros', () => {
     expect(v.pesoRecursos).toBe(40);
     expect(v).not.toHaveProperty('inventado');
   });
+  it('exige que los pesos sumen 100 y los rangos tengan orden', () => {
+    expect(revisarParametros(p)).toBeNull();
+    expect(revisarParametros({ ...p, pesoRecursos: 60 })).toContain('deben sumar 100 y suman 110');
+    expect(revisarParametros({ ...p, riesgoMedio: 90 })).toContain('no puede ser mayor que');
+  });
   it('rechaza valores que no son números o se salen del rango', () => {
     for (const malo of ['5', NaN, -1, 1e9, null]) expect(revisarParametros({ ...p, [PARAMETROS[0].clave]: malo } as any)).toBeTruthy();
   });

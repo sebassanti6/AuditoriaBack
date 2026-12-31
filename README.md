@@ -15,7 +15,9 @@ Otros comandos: `npm run build`, `npm start`, `npm test`.
 ## Base de datos
 
 - **Para probar:** sin `DB_NAME` se usa un archivo local, `datos/local.sqlite`. No sirve para producción.
-- **MySQL:** llena las variables `DB_*` y arranca la primera vez con `DB_SINCRONIZAR=true` para crear las tablas. Luego déjalo en `false`: con `true`, un cambio en las entidades puede borrar columnas.
+- **MySQL:** llena las variables `DB_*` y arranca la primera vez con `DB_SINCRONIZAR=true` para crear las tablas. Luego déjalo en `false`: con `true`, un cambio en las entidades puede borrar columnas. Esa primera vez también se fija la base en `utf8mb4`; el usuario necesita permiso para `ALTER DATABASE`.
+- **Horas:** se guardan en UTC, sin importar la zona horaria del servidor de base de datos.
+- **Pruebas sobre MySQL o MariaDB:** crea una base vacía solo para esto, define `PRUEBAS_DB` con su nombre y las variables `DB_*`, y corre `npm test -- --no-file-parallelism`.
 
 Los archivos adjuntos se guardan en `DIR_DATOS`. Inclúyelos en las copias de seguridad.
 
