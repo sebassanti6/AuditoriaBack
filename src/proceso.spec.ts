@@ -68,4 +68,48 @@ describe('reglas del proceso', () => {
     expect((await pedir('PUT', `/papeles/${p.id}/archivo`, t)).estado).toBe(400);
     expect((await pedir('GET', `/papeles/${p.id}/archivo`, t)).estado).toBe(404);
   });
+
+  it('las referencias cruzadas y los soportes llevan a papeles que existen', async () => {
+    const { t, s, a } = await preparar('cruzadas@prueba.test');
+    const otra = (await pedir('POST', '/auditorias', t, { sujetoId: s.id, tipo: 'AC', vigencia: 2025 })).datos;
+    const papel = (nombre: string, x: object = {}) => pedir('POST', '/papeles', t, { auditoriaId: a.id, nombre, ...x });
+    const uno = (await papel('Uno')).datos;
+    expect((await papel('Malo', { referencias: 'PT-099' })).datos.message).toContain('PT-099');
+    const dos = (await papel('Dos', { referencias: 'PT-001' })).datos;
+    expect(dos.referencias).toBe('PT-001');
+    expect((await pedir('PUT', `/papeles/${dos.id}`, t, { referencias: 'PT-002' })).estado).toBe(400);
+    expect((await pedir('DELETE', `/papeles/${uno.id}`, t)).datos.message).toContain('PT-002');
+    expect((await pedir('POST', '/hallazgos', t, { auditoriaId: otra.id, titulo: 'H', papeles: 'PT-001' })).estado).toBe(400);
+    const h = (await pedir('POST', '/hallazgos', t, { auditoriaId: a.id, titulo: 'Soportado', papeles: 'PT-002, PT-002' })).datos;
+    expect(h.papeles).toBe('PT-002');
+    expect((await pedir('DELETE', `/papeles/${dos.id}`, t)).datos.message).toContain('Soportado');
+    await pedir('PUT', `/hallazgos/${h.id}`, t, { papeles: '' });
+    expect((await pedir('DELETE', `/papeles/${dos.id}`, t)).estado).toBe(204);
+    expect((await pedir('DELETE', `/papeles/${uno.id}`, t)).estado).toBe(204);
+  });
+
+  it('un riesgo se asocia al catálogo de riesgos fiscales', async () => {
+    const { t, a } = await preparar('catalogo@prueba.test');
+    const lista = (await pedir('GET', '/riesgos-fiscales', t)).datos;
+    expect(lista.map((x: any) => x.id).sort((x: number, y: number) => x - y)).toEqual(Array.from({ length: 51 }, (_, i) => i + 1));
+    const r = (puntoFiscal: number) => pedir('POST', '/riesgos', t, { auditoriaId: a.id, macroproceso: 'financiero', proceso: 'P', probabilidad: 1, impacto: 1, puntoFiscal });
+    expect((await r(6)).datos.puntoFiscal).toBe(6);
+    expect((await r(52)).estado).toBe(400);
+  });
+
+  it('arma el informe de analítica y lo reserva a su organización', async () => {
+    const { t, s } = await preparar('analitica@prueba.test');
+    const ruta = `/analitica/${s.id}/informe`;
+    expect((await pedir('GET', ruta, t)).datos.avisos).toEqual(['No hay contratos cargados para analizar']);
+    expect((await pedir('POST', `/ia/analitica/${s.id}`, t)).estado).toBe(400);
+    await pedir('POST', '/contratos', t, { sujetoId: s.id, numero: 'C-1', contratista: 'X', valorInicial: 100, pagado: 100, avance: 40, supervisor: 'S' });
+    const i = (await pedir('GET', ruta, t)).datos;
+    const senales = i.secciones.find((x: any) => x.titulo === 'Señales encontradas').tabla.filas;
+    expect(senales).toHaveLength(1);
+    expect(senales[0].at(-1)).toBe('Pago total con un alcance menor al contratado (n.º 33)');
+    expect(JSON.stringify(i.secciones)).toContain('no prueba una irregularidad');
+    expect(i.avisos).toContain('Hay 1 contrato sin fecha: no se revisa si hubo fraccionamiento');
+    expect((await pedir('POST', `/ia/analitica/${s.id}`, t)).estado).toBe(503);
+    expect((await pedir('GET', ruta, await registrar('ajeno3@prueba.test'))).estado).toBe(404);
+  });
 });

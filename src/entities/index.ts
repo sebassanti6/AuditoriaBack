@@ -100,6 +100,8 @@ export class Riesgo extends DeOrganizacion {
   @Ent(1) probabilidad!: number;
   @Ent(1) impacto!: number;
   @Bool() fraude!: boolean;
+  /** Número en el catálogo de riesgos fiscales de Función Pública; 0 si no aplica. */
+  @Ent() puntoFiscal!: number;
   @Largo() control!: string | null;
   @Num() apropiado!: number;
   @Num() tipoControl!: number;
@@ -139,6 +141,8 @@ export class Hallazgo extends DeOrganizacion {
   @Texto(20) estado!: string;
   @Largo() respuesta!: string | null;
   @Largo() analisis!: string | null;
+  /** Códigos de los papeles de trabajo que lo soportan. */
+  @Texto(300) papeles!: string;
 }
 
 @Entity()

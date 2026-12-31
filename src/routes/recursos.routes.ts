@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Accion, Actividad, Auditoria, Beneficio, Contrato, Fuente, Hallazgo, Memoria, Papel, Riesgo, Sujeto } from '../entities';
 import { crud, Regla, Reglas, repo } from '../servicios/crud';
 import { falla } from '../servicios/errores';
+import { inexistentes, partes } from '../dominio/referencias';
 
 const texto = (nombre: string, max = 200, req = false): Regla => ({ t: 'texto', nombre, max, req });
 const largo = (nombre: string) => texto(nombre, 15000);
@@ -74,7 +75,7 @@ recursosRouter.use('/riesgos', crud(Riesgo, {
   nombre: 'riesgo', filtros: ['auditoriaId'],
   reglas: {
     auditoriaId, macroproceso: op('Macroproceso', ['financiero', 'presupuestal', 'cumplimiento', 'desempeno'], true), proceso: texto('Proceso', 200, true),
-    descripcion: largo('Riesgo'), recorrido: largo('Prueba de recorrido'), probabilidad: ent('Probabilidad', 3, 1), impacto: ent('Impacto', 3, 1), fraude: bool('Riesgo de fraude'),
+    descripcion: largo('Riesgo'), recorrido: largo('Prueba de recorrido'), probabilidad: ent('Probabilidad', 3, 1), impacto: ent('Impacto', 3, 1), fraude: bool('Riesgo de fraude'), puntoFiscal: ent('Riesgo fiscal del catálogo', 51),
     control: largo('Control'), apropiado: nota('Control apropiado'), tipoControl: nota('Tipo de control'), frecuencia: nota('Frecuencia'),
     segregacion: nota('Segregación'), documentacion: nota('Documentación'), clase: nota('Clase'), eficiencia: nota('Eficiencia'),
   },
@@ -92,9 +93,15 @@ recursosRouter.use('/hallazgos', crud(Hallazgo, {
     fiscal: bool('Fiscal'), disciplinario: bool('Disciplinaria'), penal: bool('Penal'), sancionatorio: bool('Sancionatoria'), cuantia: num('Cuantía', VALOR_MAX),
     responsables: texto('Presuntos responsables', 500), afecta: { ...op('Afecta', ['ninguno', 'financiero', 'presupuestal']), def: 'ninguno' }, efectoTipo: { ...op('Tipo de efecto', ['incorreccion', 'imposibilidad']), def: 'incorreccion' },
     efectoValor: num('Valor del efecto', VALOR_MAX), cualitativo: bool('Material por su naturaleza'), estado: { ...op('Estado', ['observacion', 'hallazgo', 'desvirtuado']), def: 'observacion' },
-    respuesta: largo('Respuesta'), analisis: largo('Análisis'),
+    respuesta: largo('Respuesta'), analisis: largo('Análisis'), papeles: texto('Papeles que lo soportan', 300),
   },
-  comprobar: (d) => {
+  comprobar: async (d, c) => {
+    if (d.papeles) {
+      const codigos = (await repo(Papel).findBy({ orgId: c.org.id, auditoriaId: d.auditoriaId })).map((x: any) => x.codigo);
+      const malos = inexistentes(d.papeles, codigos);
+      if (malos.length) falla(400, `No existe en esta auditoría: ${malos.join(', ')}`);
+      d.papeles = partes(d.papeles).join(', ');
+    }
     // Un hallazgo queda en firme solo con sus cuatro elementos (num. 5.4.1.7).
     if (d.estado !== 'hallazgo') return;
     const faltan = [['condicion', 'condición'], ['criterio', 'criterio'], ['causa', 'causa'], ['efecto', 'efecto']].filter(([k]) => !d[k]?.trim()).map(([, n]) => n);

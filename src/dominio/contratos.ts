@@ -1,9 +1,16 @@
 import type { Contrato } from '../entities';
 import type { Valores } from './parametros';
+import { riesgoFiscalDe } from './riesgosFiscales';
 
 export type DatosContrato = Pick<Contrato,
   'numero' | 'contratista' | 'nitContratista' | 'objeto' | 'modalidad' | 'valorInicial' | 'adiciones' | 'pagado' | 'avance' | 'fecha' | 'supervisor'>;
-export interface Alerta { regla: string; gravedad: 'Alta' | 'Media'; detalle: string; contratos: string[]; }
+export interface Alerta { regla: string; gravedad: 'Alta' | 'Media'; detalle: string; contratos: string[]; /** Punto relacionado del catálogo de Función Pública. */ punto?: number; riesgo?: string; }
+
+/** Qué punto del catálogo conviene revisar ante cada señal. Es una relación propia, para orientar. */
+const PUNTO: Record<string, number> = {
+  'Adición por encima del tope': 29, 'Pago mayor al valor del contrato': 30, 'Pagos por delante del avance': 33,
+  'Sin supervisor registrado': 23, 'Concentración en un contratista': 17, 'Posible fraccionamiento': 17,
+};
 
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
@@ -65,7 +72,9 @@ export function analizarContratos(lista: DatosContrato[], p: Valores): Alerta[] 
       }
     }
   }
-  return alertas.sort((a, b) => a.gravedad.localeCompare(b.gravedad));
+  return alertas
+    .map((a) => ({ ...a, punto: PUNTO[a.regla], riesgo: riesgoFiscalDe(PUNTO[a.regla]) }))
+    .sort((a, b) => a.gravedad.localeCompare(b.gravedad));
 }
 
 // ---------- Carga desde CSV ----------

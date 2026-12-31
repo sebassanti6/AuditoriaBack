@@ -1,5 +1,6 @@
 import type { Auditoria, Beneficio, Hallazgo, Organizacion, Riesgo, Sujeto } from '../entities';
 import { evaluarAC, evaluarAFGR, controlFiscalInterno } from './motor';
+import type { Alerta, DatosContrato } from './contratos';
 import type { Valores } from './parametros';
 
 export interface Seccion { titulo: string; nivel?: 2 | 3; parrafos?: string[]; tabla?: { columnas: string[]; filas: string[][] }; }
@@ -146,6 +147,32 @@ export function generarInforme(e: Entrada): Informe {
     ],
     secciones, avisos: [...new Set(avisos)],
     nota: 'Borrador generado con una herramienta de apoyo. El pronunciamiento corresponde a la contraloría competente (Constitución Política, arts. 267, 268 y 272; Decreto Ley 403 de 2020).',
+  };
+}
+
+/** Informe de analítica de contratación: resume lo cargado y las señales, sin concluir. */
+export function informeAnalitica(e: { org: Organizacion; sujeto: Sujeto; contratos: DatosContrato[]; alertas: Alerta[]; modalidades: { nombre: string; n: number; valor: number }[]; total: number; fecha: string; lectura?: string }): Informe {
+  const { contratos: cs, alertas } = e;
+  const fechas = cs.map((c) => c.fecha).filter(Boolean).sort();
+  const sin = (n: number, que: string) => (n ? [`${n === 1 ? 'Hay 1 contrato' : `Hay ${n} contratos`} sin ${que}`] : []);
+  const avisos = cs.length
+    ? [...sin(cs.filter((c) => !c.fecha).length, 'fecha: no se revisa si hubo fraccionamiento'), ...sin(cs.filter((c) => !c.modalidad).length, 'modalidad'), ...sin(cs.filter((c) => !c.nitContratista).length, 'NIT: se agrupan por nombre')]
+    : ['No hay contratos cargados para analizar'];
+  const senalados = new Set(alertas.flatMap((a) => a.contratos)).size;
+  return {
+    titulo: 'Informe de analítica de contratación', modelo: '',
+    encabezado: [['Elaborado por', e.org.nombre], ['Entidad analizada', e.sujeto.nombre], ['NIT', e.sujeto.nit || '-'], ['Contratos', fechas.length ? `${cs.length}, firmados entre ${fechas[0]} y ${fechas[fechas.length - 1]}` : String(cs.length)], ['Fecha del informe', e.fecha]],
+    secciones: [
+      { titulo: 'Resumen', parrafos: [`Se analizaron ${cs.length} contratos por ${pesos(e.total)}. Las reglas encontraron ${alertas.length} señales en ${senalados} contratos; ${alertas.filter((a) => a.gravedad === 'Alta').length} son de gravedad alta.`] },
+      ...(e.lectura ? [{ titulo: 'Lectura de los resultados', parrafos: [...e.lectura.split(/\n+/).filter(Boolean), 'Texto redactado con inteligencia artificial. Debe revisarse antes de usarlo.'] }] : []),
+      { titulo: 'Valor por modalidad', tabla: { columnas: ['Modalidad', 'Contratos', 'Valor'], filas: e.modalidades.map((m) => [m.nombre, String(m.n), pesos(m.valor)]) } },
+      alertas.length
+        ? { titulo: 'Señales encontradas', tabla: { columnas: ['Señal', 'Gravedad', 'Contratos', 'Detalle', 'Riesgo fiscal por revisar'], filas: alertas.map((a) => [a.regla, a.gravedad, a.contratos.join(', '), a.detalle, `${a.riesgo} (n.º ${a.punto})`]) } }
+        : { titulo: 'Señales encontradas', parrafos: ['Las reglas no encontraron señales en los contratos cargados.'] },
+      { titulo: 'Alcance y límites', parrafos: ['El análisis usa solo los datos cargados y no verifica su exactitud. Una señal indica qué conviene revisar; no prueba una irregularidad ni un daño al patrimonio público.', 'Los riesgos fiscales citan el catálogo indicativo de Función Pública, que es orientador. La relación entre cada señal y un punto del catálogo es un criterio de esta herramienta.'] },
+    ],
+    avisos,
+    nota: 'Informe de apoyo hecho con analítica de datos. No constituye un pronunciamiento de control fiscal.',
   };
 }
 

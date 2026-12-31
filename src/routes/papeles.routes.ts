@@ -5,13 +5,23 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { env } from '../config/env';
-import { Auditoria, Papel, PapelVersion } from '../entities';
+import { inexistentes, partes } from '../dominio/referencias';
+import { Auditoria, Hallazgo, Papel, PapelVersion } from '../entities';
 import { ctx } from '../middlewares/auth.middleware';
 import { anotar, buscar, crud, repo } from '../servicios/crud';
 import { falla } from '../servicios/errores';
 
 const carpeta = resolve(env.dirDatos === ':memoria:' ? join(tmpdir(), 'auditoria-pruebas') : join(env.dirDatos, 'archivos'));
 const CAMPOS = ['nombre', 'contenido', 'marcas', 'referencias', 'archivo', 'archivoNombre'] as const;
+
+/** Una referencia cruzada debe llevar a otro papel de la misma auditoría. */
+async function revisarReferencias(texto: string, auditoriaId: number, orgId: number, propio = '') {
+  if (!texto) return;
+  if (partes(texto).includes(propio)) falla(400, 'Un papel no puede citarse a sí mismo');
+  const codigos = (await repo(Papel).findBy({ orgId, auditoriaId })).map((x: any) => x.codigo);
+  const malos = inexistentes(texto, codigos);
+  if (malos.length) falla(400, `No existe en esta auditoría: ${malos.join(', ')}`);
+}
 
 /** Guarda la versión actual antes de reemplazarla. */
 async function archivar(p: Papel, autor: string) {
@@ -62,15 +72,23 @@ papelesRouter.use('/', crud(Papel, {
     contenido: { t: 'texto', nombre: 'Contenido', max: 15000 }, marcas: { t: 'texto', nombre: 'Marcas', max: 200 }, referencias: { t: 'texto', nombre: 'Referencias', max: 300 },
   },
   antesDeCrear: async (d, c) => {
+    await revisarReferencias(d.referencias, d.auditoriaId, c.org.id);
     const previos = await repo(Papel).findBy({ orgId: c.org.id, auditoriaId: d.auditoriaId }) as Papel[];
     const ultimo = Math.max(0, ...previos.map((x) => Number(x.codigo.split('-').pop()) || 0));
     d.codigo = `PT-${String(ultimo + 1).padStart(3, '0')}`;
   },
   antesDeActualizar: async (actual, d, c) => {
     if (d.auditoriaId && d.auditoriaId !== actual.auditoriaId) falla(400, 'El papel no se puede mover a otra auditoría');
+    if (d.referencias && d.referencias !== actual.referencias) await revisarReferencias(d.referencias, actual.auditoriaId, c.org.id, actual.codigo);
     if (!CAMPOS.some((k) => k in d && (d[k] ?? '') !== (actual[k] ?? ''))) return;
     await archivar(actual, c.usuario.nombre);
     d.version = actual.version + 1;
+  },
+  antesDeBorrar: async (p, c) => {
+    const w = { orgId: c.org.id, auditoriaId: p.auditoriaId };
+    const [papeles, hallazgos] = await Promise.all([repo(Papel).findBy(w), repo(Hallazgo).findBy(w)]) as [Papel[], Hallazgo[]];
+    const citas = [...papeles.filter((x) => partes(x.referencias).includes(p.codigo)).map((x) => x.codigo), ...hallazgos.filter((h) => partes(h.papeles).includes(p.codigo)).map((h) => `"${h.titulo}"`)];
+    if (citas.length) falla(409, `No se puede eliminar: lo citan ${citas.join(', ')}`);
   },
   despuesDeBorrar: async (p) => {
     const versiones = await repo(PapelVersion).findBy({ papelId: p.id, orgId: p.orgId }) as PapelVersion[];

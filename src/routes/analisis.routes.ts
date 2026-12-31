@@ -2,7 +2,8 @@ import express, { Router } from 'express';
 import { hoyColombia, sumarHabiles } from '../dominio/calendario';
 import { analizarContratos, importarContratos } from '../dominio/contratos';
 import { verificarCriterio } from '../dominio/criterios';
-import { generarInforme, TIPOS_INFORME, TipoInforme } from '../dominio/informes';
+import { RIESGOS_FISCALES } from '../dominio/riesgosFiscales';
+import { generarInforme, informeAnalitica, TIPOS_INFORME, TipoInforme } from '../dominio/informes';
 import * as motor from '../dominio/motor';
 import { PARAMETROS, revisarParametros, valores } from '../dominio/parametros';
 import { Accion, Actividad, Auditoria, Beneficio, Bitacora, Contrato, Fuente, Hallazgo, Organizacion, Riesgo, Sesion, Sujeto, Usuario } from '../entities';
@@ -10,7 +11,7 @@ import { ctx, soloAdmin } from '../middlewares/auth.middleware';
 import { cifrar } from '../servicios/claves';
 import { anotar, buscar, repo } from '../servicios/crud';
 import { falla } from '../servicios/errores';
-import { conversar, redactarHallazgo } from '../servicios/ia';
+import { conversar, interpretarAnalitica, redactarHallazgo } from '../servicios/ia';
 import { publico, revisarClave, revisarCorreo } from './auth.routes';
 
 export const analisisRouter = Router();
@@ -151,20 +152,41 @@ r.get('/tablero', async (_req, res) => {
 });
 
 // ---------- Contratos ----------
-r.get('/analitica/:sujetoId', async (req, res) => {
-  const { org } = ctx(res);
-  const s = await buscar<Sujeto>(Sujeto, req.params.sujetoId, org.id);
+r.get('/riesgos-fiscales', (_req, res) => { res.json(RIESGOS_FISCALES); });
+
+async function analitica(org: Organizacion, sujetoId: unknown) {
+  const s = await buscar<Sujeto>(Sujeto, sujetoId, org.id);
   const contratos = await lista<Contrato>(Contrato, { orgId: org.id, sujetoId: s.id });
   const modalidades = new Map<string, { n: number; valor: number }>();
   for (const c of contratos) {
     const m = modalidades.get(c.modalidad || 'Sin dato') ?? { n: 0, valor: 0 };
     modalidades.set(c.modalidad || 'Sin dato', { n: m.n + 1, valor: m.valor + c.valorInicial + c.adiciones });
   }
-  res.json({
-    contratos, alertas: analizarContratos(contratos, valores(org.parametros)),
+  return {
+    sujeto: s, contratos, alertas: analizarContratos(contratos, valores(org.parametros)),
     total: contratos.reduce((x, c) => x + c.valorInicial + c.adiciones, 0),
     modalidades: [...modalidades].map(([nombre, m]) => ({ nombre, ...m })).sort((a, b) => b.valor - a.valor),
-  });
+  };
+}
+
+r.get('/analitica/:sujetoId', async (req, res) => {
+  const { sujeto, ...d } = await analitica(ctx(res).org, req.params.sujetoId);
+  res.json(d);
+});
+
+r.get('/analitica/:sujetoId/informe', async (req, res) => {
+  const { org } = ctx(res);
+  res.json(informeAnalitica({ org, fecha: hoyColombia(), ...await analitica(org, req.params.sujetoId) }));
+});
+
+/** El mismo informe, con una lectura redactada por el asistente. */
+r.post('/ia/analitica/:sujetoId', async (req, res) => {
+  const { org, usuario } = ctx(res);
+  const d = await analitica(org, req.params.sujetoId);
+  if (!d.contratos.length) falla(400, 'No hay contratos cargados para analizar');
+  limitar(usuario.id);
+  const lectura = await interpretarAnalitica(d);
+  res.json(informeAnalitica({ org, fecha: hoyColombia(), ...d, lectura }));
 });
 
 r.post('/analitica/:sujetoId/importar', express.text({ type: 'text/csv', limit: '10mb' }), async (req, res) => {

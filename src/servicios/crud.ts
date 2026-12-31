@@ -85,6 +85,7 @@ interface Opciones {
   comprobar?: (datos: any, c: Contexto) => void | Promise<void>;
   antesDeCrear?: (datos: any, c: Contexto) => void | Promise<void>;
   antesDeActualizar?: (actual: any, datos: any, c: Contexto) => void | Promise<void>;
+  antesDeBorrar?: (fila: any, c: Contexto) => void | Promise<void>;
   despuesDeBorrar?: (fila: any, c: Contexto) => void | Promise<void>;
 }
 
@@ -130,6 +131,7 @@ export function crud(entidad: EntityTarget<any>, o: Opciones): Router {
         falla(409, `No se puede eliminar: tiene ${d.nombre}`);
       }
     }
+    await o.antesDeBorrar?.(fila, c);
     await repo(entidad).delete({ id: fila.id, orgId: c.org.id });
     await o.despuesDeBorrar?.(fila, c);
     await anotar(c, 'eliminó', o.nombre, fila.id);

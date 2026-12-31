@@ -6,7 +6,7 @@ vi.stubEnv('ANTHROPIC_BASE_URL', 'http://anthropic.test');
 // Ninguna prueba sale a la red: se responde aquí y se revisa la petición real del SDK.
 const red = vi.fn();
 vi.stubGlobal('fetch', red);
-import { conversar, redactarHallazgo } from './ia';
+import { conversar, interpretarAnalitica, redactarHallazgo } from './ia';
 
 const responder = (cuerpo: object, status = 200) => red.mockResolvedValueOnce(new Response(JSON.stringify(cuerpo), { status, headers: { 'content-type': 'application/json', 'x-should-retry': 'false' } }));
 const mensaje = (text: string, stop_reason = 'end_turn') => responder({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text }], stop_reason, usage: { input_tokens: 1, output_tokens: 1 } });
@@ -45,5 +45,14 @@ describe('asistente', () => {
     const e: any = await conversar([{ rol: 'usuario', texto: 'a' }]).catch((x) => x);
     expect(e.status).toBe(final);
     expect(e.message).not.toContain('detalle interno');
+  });
+  it('la analítica sale agregada, sin nombres ni números de contrato', async () => {
+    mensaje('Lectura');
+    const alerta = { regla: 'Posible fraccionamiento', gravedad: 'Alta', riesgo: 'Sobrecostos', contratos: ['SECRETO-1', 'SECRETO-2'], detalle: 'Juan Reservado' };
+    expect(await interpretarAnalitica({ contratos: [{ contratista: 'Juan Reservado' }], total: 5, modalidades: [{ nombre: 'Directa con Juan Reservado', n: 1, valor: 5 }, { nombre: 'Juan Reservado', n: 1, valor: 0 }], alertas: [alerta, alerta], sujeto: { nombre: 'Municipio Reservado' } } as any)).toBe('Lectura');
+    const texto = red.mock.calls[0][1].body;
+    expect(texto).not.toMatch(/SECRETO|Reservado/);
+    expect(texto).toContain('Contratación directa');
+    expect(JSON.parse(enviado().messages[0].content.split('\n')[1]).senales).toEqual([{ senal: 'Posible fraccionamiento', gravedad: 'Alta', riesgo: 'Sobrecostos', veces: 2, contratos: 4 }]);
   });
 });
