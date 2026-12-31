@@ -3,11 +3,8 @@ import { AppDataSource } from './config/data-source';
 import { env } from './config/env';
 
 async function iniciar(): Promise<void> {
-  if (env.db.database) {
-    await AppDataSource.initialize();
-  } else {
-    console.warn('DB_NAME sin configurar: el servidor arranca sin base de datos.');
-  }
+  if (!env.db.database) console.warn(`DB_NAME sin configurar: se usa la base local de la carpeta "${env.dirDatos}".`);
+  await AppDataSource.initialize();
   app.listen(env.port, () => console.log(`API en http://localhost:${env.port}/api`));
 }
 

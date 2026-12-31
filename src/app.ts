@@ -9,9 +9,9 @@ import { errorHandler } from './middlewares/error-handler.middleware';
 export const app = express();
 
 app.use(helmet());
-app.use(cors({ origin: env.frontendOrigin, credentials: true }));
+app.use(cors({ origin: env.frontendOrigin, exposedHeaders: ['Content-Disposition'] }));
 app.use(morgan('dev'));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 app.use('/api', apiRouter);
 
